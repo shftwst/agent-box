@@ -535,9 +535,15 @@ self-contained subtasks and to run work in parallel.
 - \`box-worker poll <name>\` / \`box-worker list\` for status
 - \`box-worker close <name>\` shuts it down
 
-A claude worker's model and endpoint come only from \`spawn\` (\`--model\`,
-\`--base-url\`, \`--auth-token\`), never from the project's .env files. Without
-\`--base-url\` and \`--auth-token\` it runs on the Claude subscription.
+Pick the kind from the model: a GPT model is a \`codex\` worker (\`--profile\`
+picks a non-default model); an Anthropic or local model is a \`claude\` worker.
+
+- Anthropic: \`box-worker spawn <name> --model claude-opus-5-5\`
+- Local: \`box-worker spawn <name> --model "\$LOCAL_MODEL" --base-url "\$LOCAL_BASE_URL" --auth-token "\$LOCAL_API_KEY"\`
+
+A claude worker's model and endpoint come only from \`spawn\`, never from the
+project's .env files. Without \`--base-url\` and \`--auth-token\` it runs on the
+Claude subscription.
 
 Names are yours ([a-z][a-z0-9_-]{0,31}) and refer only to workers you created.
 \`ask\` blocks until the worker finishes, then \`read\` its output. Spawning is slow

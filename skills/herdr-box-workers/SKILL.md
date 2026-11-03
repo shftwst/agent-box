@@ -1,6 +1,6 @@
 ---
 name: herdr-box-workers
-description: "Open and drive caged agent-box worker boxes (claude-box, codex-box, pi-box) in Herdr panes. Use when the user asks to spawn, delegate to, or run workers, worker boxes or caged sub-agents in Herdr, or to point a worker at a particular model, endpoint, profile or effort. Never start these workers with `herdr agent start`, which runs the uncaged host harness."
+description: "Open and drive caged agent-box worker boxes (claude-box, codex-box, pi-box) in Herdr panes. Use when the user asks to spawn, delegate to, or run workers, worker boxes or caged sub-agents in Herdr, or to point a worker at a GPT, Claude or local model, endpoint, profile or effort. Never start these workers with `herdr agent start`, which runs the uncaged host harness."
 ---
 
 # Herdr box workers
@@ -43,21 +43,33 @@ box-worker list
 
 Names match `[a-z][a-z0-9_-]{0,31}` and refer only to workers this broker opened. Every reply is JSON with `"ok": true` or an `"error"`.
 
-## Choose the model and provider
+## Choose the kind and model
 
-| Kind | How to choose the model | Example |
+Pick the worker kind from the model the user wants:
+
+| Model | Kind | Spawn |
 |---|---|---|
-| `claude` (default) | `--model`, `--base-url`, `--auth-token` set `ANTHROPIC_MODEL`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`. Omit them for the user's normal Claude account. `--effort low\|medium\|high\|xhigh\|max` sets Claude's effort. | `spawn qa --model <model-id> --base-url https://<host>/<path> --auth-token local` |
-| `codex` | `--profile <name>` selects `~/.codex/<name>.config.toml` on the host, which fixes model, provider and effort. Without it, Codex uses its default config. | `spawn rev --kind codex --profile <name>` |
-| `pi` | No per-spawn option. Pi uses the providers in `~/.pi-box/state/models.json`. | `spawn scout --kind pi` |
+| GPT (OpenAI) | `codex` | `spawn rev --kind codex` runs Codex's default model. Add `--profile <name>` for a model fixed in `~/.codex/<name>.config.toml` on the host. |
+| Anthropic (Claude) | `claude` | `spawn arch --model claude-opus-5-5`, with no `--base-url` or `--auth-token`, runs on the user's Claude account. |
+| Local | `claude` | `spawn qa --model "$LOCAL_MODEL" --base-url "$LOCAL_BASE_URL" --auth-token "$LOCAL_API_KEY"` |
+
+Use the `pi` kind only when the user asks for Pi. It has no per-spawn option and uses the providers in `~/.pi-box/state/models.json`.
+
+The broker only opens kinds it was started with: `--workers=claude,codex` for a box, or `scripts/host-workers start claude,codex` on the host. If `spawn` refuses a kind, tell the user how to relaunch with it.
+
+Rules for the `codex` kind:
+
+- Choose the model with `--profile`. `--model`, `--base-url` and `--auth-token` set Anthropic variables, which Codex ignores.
 
 Rules for the `claude` kind:
 
+- A worker takes its model, endpoint and token only from `spawn`. It ignores any `ANTHROPIC_*` in the project's `.env` files, so a local worker needs all three options.
+- Inside a box, `$LOCAL_MODEL`, `$LOCAL_BASE_URL` and `$LOCAL_API_KEY` come from the project's `.env.agent-box`. If they are unset, or you are on the host, take the endpoint from `~/.config/agent-box/worker-models.md` or ask the user.
 - `--base-url` is the API root without `/v1`; Claude Code appends `/v1/messages`. The endpoint must speak the Anthropic Messages API.
-- With `--model` set, the small background model defaults to the same model. Set `--small-fast-model` to change it.
-- For a model whose name contains `qwen`, the broker caps effort at `medium` (and pins it when you pass none), because that gateway rejects higher levels.
+- With `--model` set, the small background model defaults to the same model. Set `--small-fast-model` to change it, for example to `claude-haiku-4-5-20251001` for an Anthropic worker.
+- `--effort low|medium|high|xhigh|max` sets Claude's effort. For a model whose name contains `qwen`, the broker caps effort at `medium` (and pins it when you pass none), because that gateway rejects higher levels.
 
-If `~/.config/agent-box/worker-models.md` exists, it lists the user's local endpoints and ready-made spawn commands. Read it before choosing a model. An endpoint may be down; check `<base-url>/v1/models` before relying on it.
+If `~/.config/agent-box/worker-models.md` exists, it lists the user's endpoints and ready-made spawn commands. Read it before choosing a model. An endpoint may be down; check `<base-url>/v1/models` before relying on it.
 
 ## Work with workers
 
