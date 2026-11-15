@@ -56,6 +56,9 @@ BOX_PAYLOAD_CMD=(codex --dangerously-bypass-approvals-and-sandbox -c 'mcp_oauth_
 BOX_PAYLOAD_CMD+=(-c "projects.\"${PWD}\".trust_level=\"trusted\"")
 # CODEX_BOX_PROFILE (set by the worker broker) layers a $CODEX_HOME/<name>.config.toml.
 [[ -n "${CODEX_BOX_PROFILE:-}" ]] && BOX_PAYLOAD_CMD+=(-p "$CODEX_BOX_PROFILE")
+# Workers start without the launcher's host skills. Tell Codex not to initialise
+# its system skills inside the empty worker skills mount.
+[[ -n "${BOX_WORKER:-}" ]] && BOX_PAYLOAD_CMD+=(-c 'features.skip_host_skill_discovery=true')
 
 # shellcheck source=libcage.sh
 source "${BOX_SRC_DIR}/libcage.sh"

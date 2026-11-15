@@ -17,6 +17,9 @@ jobs:
                    libcage.sh entrypoint-cage.sh userns-probe.sh payload-init-claude.sh; do
             bash -n "$f"
           done
+          bash test/worker-relay.test.sh
+          bash test/claude-worker-skills.test.sh
+          bash test/codex-worker-skills.test.sh
           echo "parse OK"
       - name: Cage boundary (static)
         run: |

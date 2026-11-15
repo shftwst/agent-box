@@ -347,8 +347,9 @@ cage_add_host_gateway() {
   env_args+=(--add-host "host.docker.internal:host-gateway")
 }
 
-# A colima box cannot reach a host unix socket: virtiofs carries files, not
-# sockets. Relay one onto a loopback TCP port the box dials through
+# A macOS VM-backed box cannot reach an arbitrary host unix socket: its file
+# sharing carries the socket path, not live connections. Relay one onto a
+# loopback TCP port the box dials through
 # host.docker.internal, and socat turns it back into a socket in there.
 # Sets _CAGE_RELAY_PORT, empty when the relay did not come up, and records the
 # relay pid for cage_cleanup. Deliberately not echoed: read through $(...) the
@@ -390,6 +391,23 @@ while True:
   done
   rm -f "$port_file"
   _CAGE_RELAY_PORT="$port"
+}
+
+cage_expose_worker_socket() {
+  local sock="$1"
+  if [[ "$(uname -s)" == Darwin ]]; then
+    cage_relay_unix_socket "$sock"
+    local port="$_CAGE_RELAY_PORT"
+    if [[ -z "$port" ]]; then
+      warn "--workers: broker relay failed to start; no workers"
+      return 1
+    fi
+    env_args+=(-e "CAGE_WORKER_RELAY_PORT=${port}")
+    cage_add_host_gateway
+  else
+    override_mounts+=(-v "${sock}:/tmp/box-worker.sock")
+    env_args+=(-e "CAGE_WORKER_SOCKET=/tmp/box-worker.sock")
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -499,19 +517,7 @@ cage_setup_workers() {
     return 0
   fi
 
-  if [[ "${DOCKER_HOST:-}" == */.colima/* ]]; then
-    cage_relay_unix_socket "$sock"
-    local port="$_CAGE_RELAY_PORT"
-    if [[ -z "$port" ]]; then
-      warn "--workers: broker relay failed to start; no workers"
-      return 0
-    fi
-    env_args+=(-e "CAGE_WORKER_RELAY_PORT=${port}")
-    cage_add_host_gateway
-  else
-    override_mounts+=(-v "${sock}:/tmp/box-worker.sock")
-    env_args+=(-e "CAGE_WORKER_SOCKET=/tmp/box-worker.sock")
-  fi
+  cage_expose_worker_socket "$sock" || return 0
 
   _CAGE_WORKERS_ACTIVE=1
   _CAGE_WORKER_KINDS="$kinds"

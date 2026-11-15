@@ -204,6 +204,7 @@ box_stage() {
   # dirs), so sync into the state dir instead (below), before the cage's flush.
   if [[ "${DOCKER_HOST:-}" != */.colima/* ]]; then
     for entry in plugins skills hooks .mcp.json; do
+      [[ "$entry" == skills && -n "${BOX_WORKER:-}" ]] && continue
       if [[ -e "${CLAUDE_HOME}/${entry}" ]]; then
         if [[ -d "${CLAUDE_HOME}/${entry}" ]]; then mkdir -p "${STATE_DIR}/${entry}"; else touch "${STATE_DIR}/${entry}"; fi
         override_mounts+=(-v "${CLAUDE_HOME}/${entry}:${CLAUDE_HOME}/${entry}:ro")
