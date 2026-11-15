@@ -473,6 +473,9 @@ cage_setup_workers() {
     warn "--workers: a worker broker is already running for pane ${HERDR_PANE_ID}; no workers"
     return 0
   fi
+  # A dead broker leaves its socket behind. Remove it before starting the new
+  # broker so Docker cannot bind-mount the stale socket inode.
+  rm -f "$sock"
 
   # The broker reads its tunables (AGENT_BOX_WORKER_LIMIT and the rest) from the
   # environment, which the .env files sourced above are exported into.
@@ -482,14 +485,16 @@ cage_setup_workers() {
     "${allow[@]}" \
     --socket "$sock" \
     --log "$logfile" &
-  _CAGE_RELAY_PIDS+=($!)
+  local broker_pid=$!
+  _CAGE_RELAY_PIDS+=("$broker_pid")
 
   local i
   for i in $(seq 1 40); do
-    [[ -S "$sock" ]] && break
+    cage_socket_live "$sock" && break
+    kill -0 "$broker_pid" 2>/dev/null || break
     sleep 0.1
   done
-  if [[ ! -S "$sock" ]]; then
+  if ! cage_socket_live "$sock"; then
     warn "--workers: broker did not come up; no workers (see ${logfile})"
     return 0
   fi
