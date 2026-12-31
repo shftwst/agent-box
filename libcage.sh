@@ -85,6 +85,8 @@ _cage_check_update_bg() {
 # Argument parsing. Generic cage flags (position-free, stripped before the
 # harness sees them); a literal -- ends cage parsing. Unknown args go to the
 # wrapper's box_parse_arg hook, then to the harness passthrough.
+CLEAN_HOME=0
+CLEAN_CONFIG=""
 NO_SSH=0
 WORKERS=0
 WORKER_KINDS=""
@@ -130,6 +132,9 @@ cage_parse_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --) shift; _passthrough+=("$@"); break ;;
+      --clean-home) CLEAN_HOME=1 ;;
+      --clean-home=) warn "--clean-home needs an absolute profile path after ="; exit 1 ;;
+      --clean-home=*) CLEAN_HOME=1; CLEAN_CONFIG="${1#*=}" ;;
       --no-ssh) NO_SSH=1 ;;
       --workers) WORKERS=1 ;;
       --workers=*) WORKERS=1; WORKER_KINDS="${1#*=}" ;;
@@ -826,6 +831,7 @@ cage_cleanup() {
   [[ -n "$NAME_FILE" ]] && rm -f "$NAME_FILE"
   [[ -n "$CAGE_CA_BUNDLE_FILE" ]] && rm -f "$CAGE_CA_BUNDLE_FILE"
   [[ -n "$RELAY_AGENTS" ]] && rm -f "$RELAY_AGENTS"
+  return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -912,7 +918,12 @@ cage_run() {
   # Plain assignment: inside a function an unqualified assignment is global,
   # which is what we want, and it stays bash-3.2-safe (no `declare -g`).
   HARNESS_ARGS=("$@")
+  local -a PAYLOAD_CMD
 
+  if [[ $CLEAN_HOME == 1 && ( $UPGRADE == 1 || $WORKERS == 1 || -n "${BOX_WORKER:-}" || -n "$IMAGE_OVERRIDE" || -n "$NAME_FILE" ) ]]; then
+    warn "--clean-home cannot upgrade, start workers or use image or name-file overrides"
+    exit 1
+  fi
   mkdir -p "${HOME}/.claude-box"
   UPDATE_CHECK_FILE="${HOME}/.claude-box/.last-update-check-${BOX_LABEL}"
   UPDATE_AVAILABLE_FILE="${HOME}/.claude-box/.update-available-${BOX_LABEL}"
@@ -927,7 +938,7 @@ cage_run() {
     rm -f "$UPDATE_AVAILABLE_FILE"; touch "$UPDATE_CHECK_FILE"; exit 0
   fi
   [[ -e "$UPDATE_AVAILABLE_FILE" ]] && log "update available — run '${BOX_LABEL} --upgrade' to pull latest"
-  if [[ ! -f "$UPDATE_CHECK_FILE" ]] || [[ -z "$(find "$UPDATE_CHECK_FILE" -mtime -1 2>/dev/null)" ]]; then
+  if [[ $CLEAN_HOME == 0 ]] && { [[ ! -f "$UPDATE_CHECK_FILE" ]] || [[ -z "$(find "$UPDATE_CHECK_FILE" -mtime -1 2>/dev/null)" ]]; }; then
     _cage_check_update_bg
   fi
 
@@ -942,6 +953,55 @@ cage_run() {
 
   cage_build_images
 
+  CONTAINER_NAME="${BOX_NAME:-${BOX_LABEL}-$(basename "$PROJECT_DIR")-$$}"
+  if [[ $CLEAN_HOME == 1 ]]; then
+    cage_prepare_clean_home
+  else
+    cage_prepare_shared_home
+  fi
+  cage_launch
+}
+
+cage_prepare_clean_home() {
+  # Nothing sourced from the workspace and no host session state in either direction.
+  local config var exec_var="${BOX_ENV_PREFIX}_EXEC"
+  unset AGENT_BOX_EXTRA_VARS AGENT_BOX_EXTRA_MOUNTS
+  AGENT_BOX_EXTRA_RUN_ARGS=(--network=none)
+  if [[ -n "$CLEAN_CONFIG" ]]; then
+    [[ "$CLEAN_CONFIG" = /* && -f "$CLEAN_CONFIG" && -O "$CLEAN_CONFIG" && ! -L "$CLEAN_CONFIG" ]] ||
+      { warn "use an absolute, owned regular file for --clean-home"; exit 1; }
+    config="$(cd -P "$(dirname "$CLEAN_CONFIG")" && pwd)/$(basename "$CLEAN_CONFIG")"
+    [[ "$config" != "$(pwd -P)/"* ]] || { warn "keep the launcher configuration outside the project"; exit 1; }
+    # shellcheck disable=SC1090
+    source "$config"
+  fi
+
+  ENGINE_MODE="${ENGINE_MODE:-none}"
+  case "$ENGINE_MODE" in
+    rootless|none) ;;
+    *) warn "--clean-home supports only rootless or none"; exit 1 ;;
+  esac
+  cage_resolve_engine
+  BOX_STATE_MOUNT=""
+  state_args=()
+  git_env_args=()
+  override_mounts=()
+  BOX_RUN_ARGS=(--cap-drop NET_RAW)
+  env_args=()
+  for var in TERM COLORFGBG "${AGENT_BOX_EXTRA_VARS[@]+"${AGENT_BOX_EXTRA_VARS[@]}"}"; do
+    [[ -z "${!var:-}" ]] || env_args+=(-e "${var}=${!var}")
+  done
+  for var in "${AGENT_BOX_EXTRA_MOUNTS[@]+"${AGENT_BOX_EXTRA_MOUNTS[@]}"}"; do
+    override_mounts+=(-v "$var")
+  done
+  if [[ -n "${!exec_var:-}" ]]; then
+    PAYLOAD_CMD=("${HARNESS_ARGS[@]}")
+  else
+    PAYLOAD_CMD=("${BOX_PAYLOAD_CMD[@]}" "${HARNESS_ARGS[@]+"${HARNESS_ARGS[@]}"}")
+  fi
+}
+
+cage_prepare_shared_home() {
   STATE_DIR="$BOX_STATE_DIR"
   mkdir -p "$STATE_DIR"
   # 777 lets the in-box user (any uid) write to the state volume. Tolerate a
@@ -950,7 +1010,7 @@ cage_run() {
   # writable regardless, so this is not worth aborting the launch for.
   chmod 777 "$STATE_DIR" 2>/dev/null || true
 
-  CONTAINER_NAME="${BOX_NAME:-${BOX_LABEL}-$(basename "$PROJECT_DIR")-$$}"
+  state_args=(-v "${STATE_DIR}:${BOX_STATE_MOUNT}")
   # Per-container, so concurrent boxes on one state dir don't move each other's.
   CAGE_RUN_STAMP=".cage-stamps/${CONTAINER_NAME}"
 
@@ -1033,7 +1093,6 @@ cage_run() {
   # BOX_PAYLOAD_CMD is the base harness argv (e.g. `claude --dangerously-skip-
   # permissions`); the cage appends the user's passthrough args. The exec hook
   # replaces the whole command with the bare passthrough args.
-  declare -a PAYLOAD_CMD
   if [[ -n "${!exec_var:-}" ]]; then
     PAYLOAD_CMD=("${HARNESS_ARGS[@]+"${HARNESS_ARGS[@]}"}")
     log "exec hook (${exec_var}): running passthrough args as the in-box command"
@@ -1085,7 +1144,9 @@ cage_run() {
 
   cage_mount_agents
   cage_flush_state_to_vm
+}
 
+cage_launch() {
   # Terminal title.
   [[ -t 2 ]] && printf '\e]0;%s: %s\a' "$BOX_LABEL" "$(basename "$PROJECT_DIR")" >&2
 
@@ -1109,9 +1170,9 @@ cage_run() {
     -e "HOST_GID=$(id -g)" \
     -e "HOME=${HOME}" \
     -e "CAGE_STATE_MOUNT=${BOX_STATE_MOUNT}" \
-    "${git_env_args[@]}" \
+    ${git_env_args[@]+"${git_env_args[@]}"} \
     -v "${PROJECT_DIR}:${PROJECT_DIR}" \
-    -v "${STATE_DIR}:${BOX_STATE_MOUNT}" \
+    ${state_args[@]+"${state_args[@]}"} \
     ${override_mounts[@]+"${override_mounts[@]}"} \
     ${engine_args[@]+"${engine_args[@]}"} \
     ${env_args[@]+"${env_args[@]}"} \

@@ -29,7 +29,7 @@ The boundary is deliberately tight by default. The safety posture in one view:
 
 | Concern | Default posture |
 | --- | --- |
-| Host filesystem | Only the project dir (at its exact host path) and any explicit extra mounts are visible. Nothing else. |
+| Host filesystem | Normal sessions share the project, agent state, `~/.cache` and `~/.local/bin` with write access, plus the paths below. Use a [clean home](#clean-home) to work with just the project. |
 | Host docker socket | Never mounted. The box refuses to start if one is present, since a host socket is root-equivalent control of the host. |
 | `~/.claude` skills, plugins, hooks, `.mcp.json` | Mounted read-only, so the container reflects your local setup but cannot alter it. |
 | `~/.agents` | Mounted read-only in every box when it exists, with the folders its linked skills point to. `~/.agents/AGENTS.md` shows the global file merged with the project's `AGENTS.md` chain; the host file is never written. Workers see an empty `skills` folder. |
@@ -309,6 +309,36 @@ CLAUDE_BOX_EXTRA_MOUNTS=("claude-box-engine-cache:/var/lib/claude-box-engine") c
 ```
 
 Verification: run the four checks in [docs/cage-engine-acceptance.md](docs/cage-engine-acceptance.md) inside the box. Expect `docker info --format '{{.SecurityOptions}}'` to contain `name=rootless` under the default posture, and `/var/run/docker.sock` to be absent (rootless) or owned by the nested daemon (rootful).
+
+## Clean home
+
+Run `codex-box --clean-home` from a disposable checkout to start with a
+temporary home and networking disabled. All four launchers support the flag.
+Edits in the mounted project survive. Credentials, Git settings, session
+history, global skills and tools from your home stay out. The launcher skips
+project `.env` files, SSH, GitHub token lookup, Keychain, workers and sync
+in both directions. No nested engine starts unless you pass `--engine rootless`.
+
+For a connected session, pass `--clean-home=/absolute/path/to/profile.sh`.
+Keep the profile outside any project the box can edit. You must own the
+file. The launcher runs it as shell code on your host. It can set
+`AGENT_BOX_EXTRA_VARS`, `AGENT_BOX_EXTRA_MOUNTS` and
+`AGENT_BOX_EXTRA_RUN_ARGS`. The following example uses a network namespace
+that the operator has already configured with its own egress policy.
+
+```bash
+AGENT_BOX_EXTRA_RUN_ARGS=(--network=container:my-filtered-network)
+```
+
+Choose any model credentials explicitly. The agent can use every
+credential you pass. Check the network policy separately. A Docker bridge
+can route to services available to the host, including private networks.
+`--no-ssh` alone only withholds keys and the SSH agent.
+
+Clean home keeps the project writable. Avoid projects containing secrets,
+host launchers or paths the host runs automatically. Review changes before
+using the checkout in a normal session. The rootless option retains the
+[host-dependent setup](#nested-container-engine) of regular boxes.
 
 ## Extra env vars
 
