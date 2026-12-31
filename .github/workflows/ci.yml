@@ -10,7 +10,7 @@ jobs:
     name: static checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Syntax-check shell scripts
         run: |
           for f in claude-box codex-box deepseek-box deepseek-web-proxy.sh pi-box \
@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: static
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # Build cage-base + every payload image through the real launchers, so the
       # image build path itself is under test. --engine none skips the nested
