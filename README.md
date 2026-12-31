@@ -73,7 +73,7 @@ agent-box is four payloads on a shared cage. The cage is the isolation boundary:
 ```
 
 - `libcage.sh` is the cage as a sourced shell library. The engine block, the userns probe ladder, env forwarding, and the `docker run` invocation live here exactly once.
-- `Dockerfile.cage` builds `cage-base`: git, gh, the nested docker engine, and the generic dev tooling, with no agent baked in. `entrypoint-cage.sh` is its entrypoint (create the host user, start the engine, wire the relays, then exec whatever command the launcher hands it).
+- `Dockerfile.cage` builds `cage-base` with Node.js 26, npm, Corepack, Yarn 4, git, gh and the nested Docker engine. All four boxes inherit these tools. `entrypoint-cage.sh` creates the host user, starts the engine, connects the relays and runs the command from the launcher.
 - A payload is a thin wrapper plus a Dockerfile `FROM cage-base`. `claude-box` and `Dockerfile.claude` add Claude Code; `codex-box` and `Dockerfile.codex` add the OpenAI Codex CLI; `deepseek-box` and `Dockerfile.deepseek` add the official DeepSeek Harness; `pi-box` and `Dockerfile.pi` add the Pi coding agent. Each wrapper sets a handful of `BOX_*` variables and may define payload hooks for its own arguments, state, or published ports, then calls `cage_run "$@"`.
 
 The four payloads keep the boundary honest: anything agent-specific that leaked into the cage would break another payload. To verify the boundary and the nested engine, run [docs/cage-engine-acceptance.md](docs/cage-engine-acceptance.md).

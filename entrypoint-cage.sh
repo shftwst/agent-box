@@ -59,6 +59,11 @@ if [ "$(id -u)" = "0" ] && [ "${HOST_UID}" != "0" ]; then
   mkdir -p "${HOST_HOME}"
   chown "${HOST_UID}:${HOST_GID}" "${HOST_HOME}" 2>/dev/null || true
 
+  # Let projects select other package manager versions in the image's cache.
+  if [ -d /opt/corepack ] && ! mountpoint -q /opt/corepack; then
+    chown -R "${HOST_UID}:${HOST_GID}" /opt/corepack
+  fi
+
   # Docker creates a bind mount's missing parent directories as root, so the
   # ~/.local/bin mount leaves ~/.local root-owned and the host user cannot make
   # the siblings pip --user, uv tool install and npm --prefix write to

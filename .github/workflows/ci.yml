@@ -63,6 +63,19 @@ jobs:
           DEEPSEEK_BOX_EXEC=1 "$GITHUB_WORKSPACE/deepseek-box" --engine none -- true
           PI_BOX_EXEC=1 "$GITHUB_WORKSPACE/pi-box" --engine none -- true
 
+      - name: Node and package managers
+        run: |
+          set -euo pipefail
+          for image in cage-base claude-box codex-box deepseek-box pi-box; do
+            version=$(docker run --rm --network none --entrypoint node "$image" --version)
+            echo "$image $version"
+            [[ "$version" == v26.* ]]
+          done
+          yarn=$(docker run --rm --network none -e HOME=/home/agent -e HOST_UID=12345 \
+            -e HOST_GID=12345 cage-base sh -ec 'test -w "$COREPACK_HOME" && yarn --version')
+          [[ "$yarn" == 4.13.0 ]]
+          docker run --rm --network none --entrypoint pnpm deepseek-box --version
+
       # Part 1 — the cage base carries no harness; each payload adds only its own.
       - name: Image boundary
         run: |

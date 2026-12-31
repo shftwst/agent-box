@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 
 # cage-base — the payload-free box: host-isolation tooling and a full nested
 # container engine (ADR-0041 decision 3), with NO agent harness baked in. A
@@ -55,8 +55,8 @@ RUN case "$(dpkg --print-architecture)" in \
 # install prefix so the binary lands on the system PATH.
 RUN curl -fsSL https://fly.io/install.sh | FLYCTL_INSTALL=/usr/local sh
 
-# Netlify CLI + Wrangler (Cloudflare) — npm globals
-RUN npm install -g netlify-cli wrangler \
+# Node 26 ships without Corepack. Install it for the Yarn and pnpm shims.
+RUN npm install -g netlify-cli wrangler corepack@0.37.0 \
     && npm cache clean --force
 
 # uv — fast Python package + venv manager. Used by skills that bootstrap Python
@@ -64,8 +64,9 @@ RUN npm install -g netlify-cli wrangler \
 # the official Astral image so we don't curl-pipe-sh.
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
-# Yarn Berry (for Node.js projects using Yarn 4)
-RUN corepack enable && corepack prepare yarn@4.13.0 --activate
+# Keep the preinstalled Yarn version available when the cage drops root.
+ENV COREPACK_HOME=/opt/corepack
+RUN corepack enable && corepack install --global yarn@4.13.0
 
 # gosu — minimal su/sudo for Docker; does a direct exec as the target user
 # so the TTY and signal handling are properly inherited (unlike su -c "...").
