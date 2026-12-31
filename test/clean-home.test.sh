@@ -54,6 +54,13 @@ for option in --workers --engine=privileged-dind --engine=sysbox "--clean-home=$
   if "$root/codex-box" --clean-home "$option" 2>/dev/null; then exit 1; fi
 done
 [[ ! -e "$HOME/leak" ]]
+ln -s "$HOME" "$test_home/home-alias"
+for unsafe in "$test_home/home-alias" "$test_home" /; do
+  if (cd "$unsafe" && "$root/codex-box" --clean-home) 2>/dev/null; then
+    echo 'FAIL: a project mount would include the home directory' >&2
+    exit 1
+  fi
+done
 touch "$HOME/.claude-box/.last-update-check-codex-box"
 if "$root/codex-box" --no-ssh; then exit 1; else [[ $? == 42 ]]; fi
 [[ -e "$HOME/leak" ]]

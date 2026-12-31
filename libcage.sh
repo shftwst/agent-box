@@ -943,8 +943,10 @@ cage_run() {
   fi
 
   PROJECT_DIR="$(pwd)"
-  local home_real; home_real="$(cd "$HOME" 2>/dev/null && pwd)"
-  if [[ -n "$home_real" && ( "$PROJECT_DIR" == "$home_real" || "$home_real" == "$PROJECT_DIR"/* ) ]]; then
+  local home_real project_real
+  home_real="$(cd -P "$HOME" && pwd -P)"
+  project_real="$(pwd -P)"
+  if [[ "$project_real" == / || "$project_real" == "$home_real" || "$home_real" == "$project_real"/* ]]; then
     printf '[%s] refusing to launch from %s\n' "$BOX_LABEL" "$PROJECT_DIR" >&2
     printf '[%s] this would bind-mount your entire home directory (%s) into the box.\n' "$BOX_LABEL" "$home_real" >&2
     printf '[%s] cd into a specific project directory and run %s from there.\n' "$BOX_LABEL" "$BOX_LABEL" >&2
